@@ -9,6 +9,8 @@ import type { ProfileEntry } from './vendor/v8-tools/profile.mjs';
 import { IcEntry } from './log-processing/ic-entry.js';
 import { DeoptEntry } from './log-processing/deopt-entry.js';
 import { CodeEntry } from './log-processing/code-entry.js';
+import { splitFunctionName } from './log-processing/function-name.js';
+import type { FunctionName } from './log-processing/function-name.js';
 import { parseOptimizationState } from './log-processing/optimization-state.js';
 import type {
   ParsedIcInfo,
@@ -21,6 +23,7 @@ export interface DeoptProcessorOptions {
 }
 
 interface FunctionInfo {
+  entry: ProfileEntry | null;
   fnFile: string;
   line: number;
   column: number;
@@ -47,6 +50,11 @@ function formatName(entry: ProfileEntry): {
   };
 }
 
+function unquote(s: string): string {
+  // for some reason Node.js double quotes the file names in IC events
+  return s.replace(/^"/, '').replace(/"$/, '');
+}
+
 function locationKey(file: string, line: number, column: number): string {
   return `${file}:${line}:${column}`;
 }
@@ -69,6 +77,10 @@ export class DeoptProcessor extends LogReader {
   #silentErrors: boolean;
   #deserializedEntriesNames: string[];
   #profile: Profile;
+  #scriptNames: Map<number, string>;
+  #scriptIds: WeakMap<object, number>;
+  // code entries whose script was not yet known when they were created
+  #unresolvedCodeEntries: WeakMap<ProfileEntry, CodeEntry>;
 
   entriesIC: Map<string, IcEntry>;
   entriesDeopt: Map<string, DeoptEntry>;
@@ -109,6 +121,16 @@ export class DeoptProcessor extends LogReader {
         'sfi-move': {
           parsers: [parseInt, parseInt],
           processor: this.#processFunctionMove.bind(this),
+        },
+
+        // Collect the scripts of code, to split code names exactly
+        'script-source': {
+          parsers: [parseInt, parseString],
+          processor: this.#processScriptSource.bind(this),
+        },
+        'code-source-info': {
+          parsers: [parseInt, parseInt],
+          processor: this.#processCodeSourceInfo.bind(this),
         },
 
         // Collect deoptimization info
@@ -155,6 +177,9 @@ export class DeoptProcessor extends LogReader {
 
     this.#deserializedEntriesNames = [];
     this.#profile = new Profile();
+    this.#scriptNames = new Map();
+    this.#scriptIds = new WeakMap();
+    this.#unresolvedCodeEntries = new WeakMap();
 
     this.entriesIC = new Map();
     this.entriesDeopt = new Map();
@@ -163,9 +188,21 @@ export class DeoptProcessor extends LogReader {
 
   functionInfo(pc: number): FunctionInfo {
     const entry = this.#profile.findEntry(pc);
-    if (entry === null) return { fnFile: '', line: -1, column: -1, state: -1 };
+    if (entry === null) {
+      return { entry, fnFile: '', line: -1, column: -1, state: -1 };
+    }
     const { fnFile, line, column } = formatName(entry);
-    return { fnFile, line, column, state: entry.state };
+    return { entry, fnFile, line, column, state: entry.state };
+  }
+
+  #scriptNameOf(entry: ProfileEntry | null): string | undefined {
+    if (entry === null) return undefined;
+    const scriptId = this.#scriptIds.get(entry.sfi ?? entry);
+    return scriptId === undefined ? undefined : this.#scriptNames.get(scriptId);
+  }
+
+  #splitName(entry: ProfileEntry | null, fnFile: string): FunctionName {
+    return splitFunctionName(fnFile, this.#scriptNameOf(entry));
   }
 
   #processPropertyIC(
@@ -181,11 +218,12 @@ export class DeoptProcessor extends LogReader {
     _modifier: string,
     _slow_reason: string,
   ): void {
-    const { fnFile, state } = this.functionInfo(pc);
+    const { entry, fnFile, state } = this.functionInfo(pc);
     const key = locationKey(fnFile, line, column);
     let icEntry = this.entriesIC.get(key);
     if (icEntry === undefined) {
-      icEntry = new IcEntry(fnFile, line, column);
+      const name = this.#splitName(entry, unquote(fnFile));
+      icEntry = new IcEntry(name, line, column);
       this.entriesIC.set(key, icEntry);
     }
     icEntry.addUpdate(type, old_state, new_state, propertyKey, map, state);
@@ -203,7 +241,7 @@ export class DeoptProcessor extends LogReader {
     sourcePositionText: string,
     deoptReasonText: string,
   ): void {
-    const { fnFile, state } = this.functionInfo(code);
+    const { entry, fnFile, state } = this.functionInfo(code);
     const { file, line, column } =
       DeoptEntry.disassembleSourcePosition(sourcePositionText);
     if (file === null) return;
@@ -211,7 +249,8 @@ export class DeoptProcessor extends LogReader {
     const key = locationKey(file, line, column);
     let deoptEntry = this.entriesDeopt.get(key);
     if (deoptEntry === undefined) {
-      deoptEntry = new DeoptEntry(fnFile, file, line, column);
+      const { functionName } = this.#splitName(entry, fnFile);
+      deoptEntry = new DeoptEntry(functionName, file, line, column);
       this.entriesDeopt.set(key, deoptEntry);
     }
     deoptEntry.addUpdate(
@@ -249,7 +288,7 @@ export class DeoptProcessor extends LogReader {
       const isScript = type === 'Eval' || type === 'Script';
       const isUserFunction = type === 'JS' || type === 'LazyCompile';
       if (isUserFunction || isScript) {
-        const { fnFile, line, column } = this.functionInfo(start);
+        const { entry, fnFile, line, column } = this.functionInfo(start);
 
         // only interested in Node.js anonymous wrapper function
         // (function (exports, require, module, __filename, __dirname) {
@@ -259,8 +298,16 @@ export class DeoptProcessor extends LogReader {
         const key = locationKey(fnFile, line, column);
         let code = this.entriesCode.get(key);
         if (code === undefined) {
-          code = new CodeEntry({ fnFile, line, column, isScript });
+          code = new CodeEntry({
+            name: this.#splitName(entry, fnFile),
+            line,
+            column,
+            isScript,
+          });
           this.entriesCode.set(key, code);
+          if (entry !== null && this.#scriptNameOf(entry) === undefined) {
+            this.#unresolvedCodeEntries.set(entry, code);
+          }
         }
         code.addUpdate(timestamp, state);
       }
@@ -279,6 +326,22 @@ export class DeoptProcessor extends LogReader {
 
   #processFunctionMove(from: number, to: number): void {
     this.#profile.moveSharedFunctionInfo(from, to);
+  }
+
+  #processScriptSource(scriptId: number, name: string): void {
+    this.#scriptNames.set(scriptId, name);
+  }
+
+  // Logged right after the code-creation of the code at `start`
+  #processCodeSourceInfo(start: number, scriptId: number): void {
+    const entry = this.#profile.findEntry(start);
+    if (entry === null) return;
+    this.#scriptIds.set(entry.sfi ?? entry, scriptId);
+
+    const code = this.#unresolvedCodeEntries.get(entry);
+    if (code === undefined) return;
+    this.#unresolvedCodeEntries.delete(entry);
+    code.setName(this.#splitName(entry, formatName(entry).fnFile));
   }
 
   override printError(msg: string): void {

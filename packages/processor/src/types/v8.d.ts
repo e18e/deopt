@@ -17,6 +17,7 @@ declare module '*/vendor/v8-tools/logreader.mjs' {
 declare module '*/vendor/v8-tools/profile.mjs' {
   export interface ProfileEntry {
     state: number;
+    sfi?: object;
     getName(): string;
     getRawName?(): string;
   }

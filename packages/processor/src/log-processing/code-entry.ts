@@ -1,5 +1,5 @@
 import { severityOfOptimizationState } from './optimization-state.js';
-import { normalizeFile } from './normalize-file.js';
+import type { FunctionName } from './function-name.js';
 import type { ParsedCodeUpdate, ParsedCodeInfo } from '@e18e/deopt-shared';
 
 export class CodeEntry {
@@ -11,24 +11,30 @@ export class CodeEntry {
   updates: ParsedCodeUpdate[];
 
   constructor({
-    fnFile,
+    name,
     line,
     column,
     isScript,
   }: {
-    fnFile: string;
+    name: FunctionName;
     line: number;
     column: number;
     isScript: boolean;
   }) {
-    const parts = fnFile.split(' ');
-    this.#functionName = parts[0];
-    this.#file = normalizeFile(parts[1]);
+    this.#functionName = name.functionName;
+    this.#file = name.file;
     this.#line = line;
     this.#column = column;
     this.#isScript = isScript;
 
     this.updates = [];
+  }
+
+  // V8 logs a code object's script after its creation, so the name may be
+  // corrected once that is known
+  setName({ functionName, file }: FunctionName): void {
+    this.#functionName = functionName;
+    this.#file = file;
   }
 
   addUpdate(timestamp: number, state: number): void {

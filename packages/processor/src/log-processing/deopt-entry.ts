@@ -57,10 +57,12 @@ export class DeoptEntry {
   column: number;
   updates: ParsedDeoptUpdate[];
 
-  constructor(fnFile: string, file: string, line: number, column: number) {
-    const parts = fnFile.split(' ');
-    const functionName = parts[0];
-
+  constructor(
+    functionName: string,
+    file: string,
+    line: number,
+    column: number,
+  ) {
     this.functionName = functionName;
     this.file = file;
     this.line = line;
