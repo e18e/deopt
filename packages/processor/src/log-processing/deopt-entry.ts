@@ -5,6 +5,7 @@ import type {
   ParsedDeoptInfo,
 } from '@e18e/deopt-shared';
 import { normalizeFile } from './normalize-file.js';
+import { parseFnFile } from './parse-fn-file.js';
 
 export interface SourcePosition {
   file: string | null;
@@ -58,10 +59,7 @@ export class DeoptEntry {
   updates: ParsedDeoptUpdate[];
 
   constructor(fnFile: string, file: string, line: number, column: number) {
-    const parts = fnFile.split(' ');
-    const functionName = parts[0];
-
-    this.functionName = functionName;
+    this.functionName = parseFnFile(fnFile).functionName;
     this.file = file;
     this.line = line;
     this.column = column;

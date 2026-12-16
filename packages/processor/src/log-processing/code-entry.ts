@@ -1,5 +1,5 @@
 import { severityOfOptimizationState } from './optimization-state.js';
-import { normalizeFile } from './normalize-file.js';
+import { parseFnFile } from './parse-fn-file.js';
 import type { ParsedCodeUpdate, ParsedCodeInfo } from '@e18e/deopt-shared';
 
 export class CodeEntry {
@@ -21,9 +21,9 @@ export class CodeEntry {
     column: number;
     isScript: boolean;
   }) {
-    const parts = fnFile.split(' ');
-    this.#functionName = parts[0];
-    this.#file = normalizeFile(parts[1]);
+    const { functionName, file } = parseFnFile(fnFile);
+    this.#functionName = functionName;
+    this.#file = file;
     this.#line = line;
     this.#column = column;
     this.#isScript = isScript;

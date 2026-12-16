@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,4 +91,30 @@ test('two-modules/adders.js', async () => {
   const updateData = icData.updates[0];
   // Map identifiers are heap addresses that vary per run
   assert.match(updateData.map, /^[0-9a-f]+$/, 'ics update map');
+});
+
+test('names and paths with spaces', async () => {
+  const tmpDir = await realpath(tmpdir());
+  const projectDir = await mkdtemp(path.join(tmpDir, 'my project-'));
+  const srcFile = path.join(projectDir, 'getter.cjs');
+
+  try {
+    await writeFile(
+      srcFile,
+      `const point = { x: 1, get double() { return this.x * 2; } };
+for (let i = 0; i < 1000; i++) point.double;
+`,
+    );
+
+    const result = await groupedLog(srcFile);
+    assert.deepEqual([...result.keys()], [srcFile], 'files');
+
+    const { codes, ics } = result.get(srcFile);
+    const functionNames = [...codes.values(), ...ics.values()].map(
+      ({ functionName }) => functionName,
+    );
+    assert.ok(functionNames.includes('get double'), 'getter name');
+  } finally {
+    await rm(projectDir, { recursive: true, force: true });
+  }
 });

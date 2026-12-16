@@ -1,5 +1,5 @@
 import { parseIcState, severityIcState } from './ic-state.js';
-import { normalizeFile } from './normalize-file.js';
+import { parseFnFile } from './parse-fn-file.js';
 import type { ParsedIcUpdate, ParsedIcInfo } from '@e18e/deopt-shared';
 
 function unquote(s: string): string {
@@ -15,10 +15,7 @@ export class IcEntry {
   updates: ParsedIcUpdate[];
 
   constructor(fnFile: string, line: number, column: number) {
-    fnFile = unquote(fnFile);
-    const parts = fnFile.split(' ');
-    const functionName = parts[0];
-    const file = normalizeFile(parts[1]);
+    const { functionName, file } = parseFnFile(unquote(fnFile));
 
     this.functionName = functionName;
     this.file = file;
