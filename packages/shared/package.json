@@ -19,9 +19,11 @@
   "scripts": {
     "build:clean": "node -e \"require('fs').rmSync('./lib', { recursive: true, force: true })\"",
     "build": "npm run build:clean && tsgo",
-    "test": "node --test"
+    "build:test": "tsgo -p tsconfig.test.json",
+    "test": "npm run build:test && node --test \"lib-test/**/*.test.js\""
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "@typescript/native-preview": "^7.0.0-dev.20260707.2"
   },
   "engine": {

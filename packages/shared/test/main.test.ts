@@ -12,15 +12,101 @@ import {
   optimizationTier,
   tipForDiagnostic,
 } from '../lib/main.js';
+import type {
+  Diagnostic,
+  Group,
+  Location,
+  ProcessedCodeInfo,
+  ProcessedCodeUpdate,
+  ProcessedDeoptInfo,
+  ProcessedDeoptUpdate,
+  ProcessedIcInfo,
+  ProcessedIcUpdate,
+} from '../lib/main.js';
 
-const ic = (...updates) => ({ kind: 'ic', info: { updates } });
-const deopt = (...updates) => ({ kind: 'deopt', info: { updates } });
-const code = (...stateNames) => ({
+const location: Location = {
+  functionName: 'fn',
+  file: 'file.js',
+  line: 1,
+  column: 1,
+};
+
+function icUpdate(update: Partial<ProcessedIcUpdate>): ProcessedIcUpdate {
+  return {
+    type: 'LoadIC',
+    oldState: ICState.UNINITIALIZED,
+    newState: ICState.MONOMORPHIC,
+    key: 'key',
+    map: '0x1',
+    optimizationState: 0,
+    severity: MIN_SEVERITY,
+    oldStateName: 'uninitialized',
+    oldStateSeverity: MIN_SEVERITY,
+    newStateName: 'monomorphic',
+    newStateSeverity: MIN_SEVERITY,
+    ...update,
+  };
+}
+
+function deoptUpdate(
+  update: Partial<ProcessedDeoptUpdate>,
+): ProcessedDeoptUpdate {
+  return {
+    timestamp: 0,
+    bailoutType: 'eager',
+    deoptReason: '',
+    optimizationState: 0,
+    inlined: false,
+    severity: MIN_SEVERITY,
+    ...update,
+  };
+}
+
+function codeUpdate(stateName: string): ProcessedCodeUpdate {
+  return { timestamp: 0, state: 0, severity: MIN_SEVERITY, stateName };
+}
+
+function icInfo(info: Partial<ProcessedIcInfo>): ProcessedIcInfo {
+  return { ...location, id: 0, severity: MIN_SEVERITY, updates: [], ...info };
+}
+
+function deoptInfo(info: Partial<ProcessedDeoptInfo>): ProcessedDeoptInfo {
+  return { ...location, id: 0, severity: MIN_SEVERITY, updates: [], ...info };
+}
+
+function codeInfo(info: Partial<ProcessedCodeInfo>): ProcessedCodeInfo {
+  return {
+    ...location,
+    id: 0,
+    severity: MIN_SEVERITY,
+    isScript: false,
+    updates: [],
+    ...info,
+  };
+}
+
+const ic = (...updates: Partial<ProcessedIcUpdate>[]): Diagnostic => ({
+  kind: 'ic',
+  info: icInfo({ updates: updates.map(icUpdate) }),
+});
+const deopt = (...updates: Partial<ProcessedDeoptUpdate>[]): Diagnostic => ({
+  kind: 'deopt',
+  info: deoptInfo({ updates: updates.map(deoptUpdate) }),
+});
+const code = (...stateNames: string[]): Diagnostic => ({
   kind: 'code',
-  info: { updates: stateNames.map((stateName) => ({ stateName })) },
+  info: codeInfo({ updates: stateNames.map(codeUpdate) }),
 });
 
-function createGroup({ codes = {}, deopts = {}, ics = {} }) {
+function createGroup({
+  codes = {},
+  deopts = {},
+  ics = {},
+}: {
+  codes?: Record<string, ProcessedCodeInfo>;
+  deopts?: Record<string, ProcessedDeoptInfo>;
+  ics?: Record<string, ProcessedIcInfo>;
+}): Group {
   return {
     codes: new Map(Object.entries(codes)),
     deopts: new Map(Object.entries(deopts)),
@@ -28,6 +114,14 @@ function createGroup({ codes = {}, deopts = {}, ics = {} }) {
     codeLocations: Object.keys(codes),
     deoptLocations: Object.keys(deopts),
     icLocations: Object.keys(ics),
+    summary: {
+      icSeverities: [],
+      deoptSeverities: [],
+      codeSeverities: [],
+      codeStates: [],
+      severityScore: 0,
+      hasCriticalSeverities: false,
+    },
   };
 }
 
@@ -51,8 +145,12 @@ describe('lowestSeverity', () => {
 
 describe('highestSeverityUpdate', () => {
   test('returns the first of the most severe updates', () => {
-    const first = { severity: 3 };
-    const updates = [{ severity: 1 }, first, { severity: 3 }];
+    const first = deoptUpdate({ severity: 3 });
+    const updates = [
+      deoptUpdate({ severity: 1 }),
+      first,
+      deoptUpdate({ severity: 3 }),
+    ];
     assert.equal(highestSeverityUpdate(updates), first);
   });
 });
@@ -74,20 +172,20 @@ describe('listDiagnostics', () => {
     const visible = { line: 1, column: 1, severity: 2 };
     const hidden = { line: 2, column: 1, severity: MIN_SEVERITY };
     const group = createGroup({
-      codes: { visible, hidden },
-      deopts: { visible, hidden },
-      ics: { visible, hidden },
+      codes: { visible: codeInfo(visible), hidden: codeInfo(hidden) },
+      deopts: { visible: deoptInfo(visible), hidden: deoptInfo(hidden) },
+      ics: { visible: icInfo(visible), hidden: icInfo(hidden) },
     });
 
     assert.deepEqual(listDiagnostics(group), [
-      { kind: 'code', info: visible },
-      { kind: 'deopt', info: visible },
-      { kind: 'ic', info: visible },
+      { kind: 'code', info: codeInfo(visible) },
+      { kind: 'deopt', info: deoptInfo(visible) },
+      { kind: 'ic', info: icInfo(visible) },
     ]);
   });
 
   test('includes the minimum severity when asked to', () => {
-    const info = { line: 1, column: 1, severity: MIN_SEVERITY };
+    const info = icInfo({ line: 1, column: 1, severity: MIN_SEVERITY });
     const group = createGroup({ ics: { info } });
 
     assert.deepEqual(listDiagnostics(group), []);
@@ -98,12 +196,12 @@ describe('listDiagnostics', () => {
 
   test('sorts by line, then column, then highest severity', () => {
     const group = createGroup({
-      codes: { a: { line: 10, column: 1, severity: 3 } },
+      codes: { a: codeInfo({ line: 10, column: 1, severity: 3 }) },
       deopts: {
-        b: { line: 2, column: 9, severity: 2 },
-        c: { line: 2, column: 3, severity: 2 },
+        b: deoptInfo({ line: 2, column: 9, severity: 2 }),
+        c: deoptInfo({ line: 2, column: 3, severity: 2 }),
       },
-      ics: { d: { line: 2, column: 3, severity: 3 } },
+      ics: { d: icInfo({ line: 2, column: 3, severity: 3 }) },
     });
 
     const positions = listDiagnostics(group).map(
@@ -204,6 +302,8 @@ describe('tipForDiagnostic', () => {
   test('gives different tips for churn and drops', () => {
     const churned = tipForDiagnostic(code('optimized', 'optimized'));
     const dropped = tipForDiagnostic(code('optimized', 'interpreted'));
+    assert.ok(churned);
+    assert.ok(dropped);
     assert.match(churned, /re-optimized this function repeatedly/);
     assert.match(dropped, /fell back to a lower tier/);
   });
@@ -211,12 +311,13 @@ describe('tipForDiagnostic', () => {
   test('gives a tip for megamorphic and generic ics', () => {
     for (const newState of [ICState.MEGAMORPHIC, ICState.GENERIC]) {
       const tip = tipForDiagnostic(ic({ severity: 3, newState }));
+      assert.ok(tip);
       assert.match(tip, /too many different object shapes/);
     }
   });
 
   test('gives a tip for known deopt reasons', () => {
-    const tips = {
+    const tips: Record<string, RegExp> = {
       'not a Smi': /expected a small integer/,
       'not a Number': /expected a number/,
       'wrong call target': /function called here varied too much/,
@@ -224,6 +325,7 @@ describe('tipForDiagnostic', () => {
     };
     for (const [deoptReason, expected] of Object.entries(tips)) {
       const tip = tipForDiagnostic(deopt({ severity: 3, deoptReason }));
+      assert.ok(tip);
       assert.match(tip, expected);
     }
   });
