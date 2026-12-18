@@ -18,9 +18,9 @@
   "main": "lib/main.js",
   "scripts": {
     "build:clean": "node -e \"require('fs').rmSync('./lib', { recursive: true, force: true })\"",
-    "build": "npm run build:clean && tsgo",
-    "build:test": "tsgo -p tsconfig.test.json",
-    "test": "npm run build:test && node --test \"lib-test/**/*.test.js\""
+    "build": "npm run build:clean && tsgo -p tsconfig.build.json",
+    "typecheck": "tsgo",
+    "test": "npm run typecheck && node --test \"test/**/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
