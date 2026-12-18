@@ -18,10 +18,12 @@
   "main": "lib/main.js",
   "scripts": {
     "build:clean": "node -e \"require('fs').rmSync('./lib', { recursive: true, force: true })\"",
-    "build": "npm run build:clean && tsgo",
-    "test": "node --test"
+    "build": "npm run build:clean && tsgo -p tsconfig.build.json",
+    "typecheck": "tsgo",
+    "test": "npm run typecheck && node --test \"test/**/*.test.ts\""
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "@typescript/native-preview": "^7.0.0-dev.20260707.2"
   },
   "engine": {
