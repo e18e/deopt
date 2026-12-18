@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,4 +91,51 @@ test('two-modules/adders.js', async () => {
   const updateData = icData.updates[0];
   // Map identifiers are heap addresses that vary per run
   assert.match(updateData.map, /^[0-9a-f]+$/, 'ics update map');
+});
+
+test('function names and paths containing spaces', async () => {
+  // realpath: V8 logs resolved paths, and tmpdir() may be a symlink
+  const srcDir = await realpath(
+    await mkdtemp(path.join(tmpdir(), 'deopt test ')),
+  );
+  const srcFile = path.join(srcDir, 'names.js');
+
+  try {
+    await writeFile(
+      srcFile,
+      `const o = {
+  x: 1,
+  get 'a b'() {
+    return this.x;
+  },
+  'c d'() {
+    return this.x;
+  },
+};
+const ev = eval('(function evalFn(p) { return p.x; })');
+let s = 0;
+for (let i = 0; i < 1e4; i++) s += o['a b'] + o['c d']() + ev(o);
+`,
+    );
+
+    const result = await groupedLog(srcFile);
+    assert.deepEqual([...result.keys()], [srcFile], 'files');
+
+    const fileData = result.get(srcFile);
+    const codes = [...fileData.codes.values()];
+    const ics = [...fileData.ics.values()];
+    for (const info of [...codes, ...ics]) {
+      assert.equal(info.file, srcFile, `file of ${info.functionName}`);
+    }
+
+    const codeNames = codes.map((x) => x.functionName);
+    assert.ok(codeNames.includes('get a b'), 'getter code name');
+    assert.ok(codeNames.includes('c d'), 'string-keyed method code name');
+
+    const icNames = ics.map((x) => x.functionName);
+    assert.ok(icNames.includes('get a b'), 'getter ic name');
+    assert.ok(icNames.includes('c d'), 'string-keyed method ic name');
+  } finally {
+    await rm(srcDir, { recursive: true, force: true });
+  }
 });

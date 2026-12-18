@@ -1,11 +1,6 @@
 import { parseIcState, severityIcState } from './ic-state.js';
-import { normalizeFile } from './normalize-file.js';
+import type { FunctionName } from './function-name.js';
 import type { ParsedIcUpdate, ParsedIcInfo } from '@e18e/deopt-shared';
-
-function unquote(s: string): string {
-  // for some reason Node.js double quotes the file names
-  return s.replace(/^"/, '').replace(/"$/, '');
-}
 
 export class IcEntry {
   functionName: string;
@@ -14,12 +9,11 @@ export class IcEntry {
   column: number;
   updates: ParsedIcUpdate[];
 
-  constructor(fnFile: string, line: number, column: number) {
-    fnFile = unquote(fnFile);
-    const parts = fnFile.split(' ');
-    const functionName = parts[0];
-    const file = normalizeFile(parts[1]);
-
+  constructor(
+    { functionName, file }: FunctionName,
+    line: number,
+    column: number,
+  ) {
     this.functionName = functionName;
     this.file = file;
     this.line = line;
