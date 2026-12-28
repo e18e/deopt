@@ -6,3 +6,5 @@ export const RECOMPUTE_HANDLER = 4;
 export const POLYMORPHIC = 5;
 export const MEGAMORPHIC = 6;
 export const GENERIC = 7;
+export const HOMOMORPHIC = 8;
+export const MEGADOM = 9;

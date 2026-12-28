@@ -139,3 +139,39 @@ for (let i = 0; i < 1e4; i++) s += o['a b'] + o['c d']() + ev(o);
     await rm(srcDir, { recursive: true, force: true });
   }
 });
+
+test('V8 OSR tiers and specialized inline cache states', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'deopt-test-'));
+  const log = path.join(dir, 'v8.log');
+  const file = path.join(dir, 'loop.js');
+  try {
+    await writeFile(file, 'function loop(o) { return o.x; }');
+    await writeFile(
+      log,
+      [
+        `code-creation,JS,12,1,0x1000,64,loop ${file}:1:14,0x5000,o+`,
+        'LoadIC,0x1008,2,1,29,P,H,0x6000,x,,',
+        'LoadIC,0x1008,3,1,29,H,N,0x7000,x,,',
+        'LoadIC,0x1008,4,1,30,P,D,0x8000,y,,',
+        `code-creation,JS,13,5,0x2000,64,loop ${file}:1:14,0x5000,o*`,
+        `code-creation,JS,12,6,0x3000,64,loop ${file}:1:14,0x5000,o+'`,
+        `code-creation,JS,13,7,0x4000,64,loop ${file}:1:14,0x5000,o*'`,
+      ].join('\n') + '\n',
+    );
+
+    const data = groupByFileAndLocation(await processLog(log)).get(file);
+    const [code] = data.codes.values();
+    assert.deepEqual(
+      code.updates.map((update) => update.stateName),
+      ['maglev', 'optimized', 'maglev', 'optimized'],
+    );
+    const [x, y] = data.ics.values();
+    assert.equal(x.updates[0].newStateName, 'homomorphic');
+    assert.equal(x.updates[0].newStateSeverity, 2);
+    assert.equal(x.updates[1].oldStateName, 'homomorphic');
+    assert.equal(y.updates[0].newStateName, 'megadom');
+    assert.equal(y.updates[0].newStateSeverity, 2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

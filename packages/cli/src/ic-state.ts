@@ -14,6 +14,10 @@ export function nameIcState(state: number): string {
       return 'recompute handler';
     case ICState.POLYMORPHIC:
       return 'polymorphic';
+    case ICState.HOMOMORPHIC:
+      return 'homomorphic';
+    case ICState.MEGADOM:
+      return 'megadom';
     case ICState.MEGAMORPHIC:
       return 'megamorphic';
     case ICState.GENERIC:

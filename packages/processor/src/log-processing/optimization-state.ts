@@ -12,7 +12,7 @@ export type OptimizationStateName =
   | 'unknown';
 
 export function parseOptimizationState(s: string): number {
-  return Profile.parseState(s);
+  return Profile.parseState(/^o[+*]/.test(s) ? s.slice(1) : s);
 }
 
 export function nameOptimizationState(state: number): OptimizationStateName {
