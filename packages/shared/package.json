@@ -23,7 +23,7 @@
     "test": "npm run typecheck && node --test \"test/**/*.test.ts\""
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@typescript/native-preview": "^7.0.0-dev.20260707.2"
   },
   "engine": {
