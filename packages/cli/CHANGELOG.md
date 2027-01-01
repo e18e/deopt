@@ -1,5 +1,12 @@
 # @e18e/deopt
 
+## 0.3.3
+
+### Patch Changes
+
+- 8f14111: fix: handle new v8 OSR and IC states (homomorphic IC, megadom IC, maglev OSR, turbofan OSR)
+- 6a1878b: Explicitly parse function names so we can handle spaces in names and paths correctly.
+
 ## 0.3.2
 
 ### Patch Changes
